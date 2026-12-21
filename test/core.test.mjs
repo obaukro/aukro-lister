@@ -118,3 +118,43 @@ import { descriptionToHtml, disallowedTags } from '../site/core.js';
   assert.deepEqual(validateRow({ ...row, duration: '7', description: '<h2>T</h2><p>x</p>' }, ctx), {});
   console.log('✓ popis jako HTML');
 }
+
+// 10) Jednotka množství a video z YouTube (nepovinné sloupce importu)
+import { csvColumnsFor, isYoutubeUrl } from '../site/core.js';
+{
+  const base = { ...row, duration: '7' };
+  const ctxR = { settings, categoryId: 107152, attributes: attrs };
+  // bez jednotky a videa zůstává CSV stejné jako ze Sheets šablony
+  assert.deepEqual(csvColumnsFor([rowToRecord(base, 1, ctxR)]), CSV_COLUMNS);
+  const withBoth = rowToRecord({ ...base, quantityUnit: 'PAIRS', video: 'https://youtu.be/dQw4w9WgXcQ' }, 1, ctxR);
+  const plain = rowToRecord(base, 2, ctxR);
+  const out = parseCsv(toCsv([withBoth, plain]));
+  assert.deepEqual(Object.keys(out[0]), [...CSV_COLUMNS, 'quantityUnit', 'videos']);
+  assert.equal(out[0].quantityUnit, 'PAIRS');
+  assert.equal(out[0].videos, '[{"url":"https://youtu.be/dQw4w9WgXcQ"}]');
+  assert.equal(out[1].quantityUnit, 'PIECES');
+  assert.equal(out[1].videos, '[]');
+  // jen jednotka: sloupec videos se nepřidá
+  assert.deepEqual(csvColumnsFor([rowToRecord({ ...base, quantityUnit: 'SETS' }, 1, ctxR)]), [...CSV_COLUMNS, 'quantityUnit']);
+  // import zpět, i ze vzorového CSV Aukra
+  const backRow = recordToRow(out[0]);
+  assert.equal(backRow.quantityUnit, 'PAIRS'); assert.equal(backRow.video, 'https://youtu.be/dQw4w9WgXcQ');
+  const ex = recordToRow(parseCsv(fixture('offers-import_example_v2.csv'))[0]);
+  assert.equal(ex.quantityUnit, 'PAIRS'); assert.equal(ex.video, 'https://youtu.be/dQw4w9WgXcQ');
+  assert.equal(recordToRow(tplRec).quantityUnit, 'PIECES'); assert.equal(recordToRow(tplRec).video, '');
+  // validace
+  for (const u of ['https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'https://youtu.be/dQw4w9WgXcQ', 'https://youtube.com/shorts/abcDEF12345', 'https://m.youtube.com/watch?feature=share&v=dQw4w9WgXcQ'])
+    assert.ok(isYoutubeUrl(u), u);
+  for (const u of ['https://vimeo.com/123456', 'youtube.com/watch?v=dQw4w9WgXcQ', 'https://www.youtube.com/'])
+    assert.ok(!isYoutubeUrl(u), u);
+  assert.deepEqual(validateRow({ ...base, quantityUnit: 'PAIRS', video: 'https://youtu.be/dQw4w9WgXcQ' }, ctx), {});
+  assert.ok(validateRow({ ...base, video: 'https://vimeo.com/123456' }, ctx).video, 'jen YouTube');
+  assert.ok(validateRow({ ...base, video: 'https://youtu.be/aaaaaaa https://youtu.be/bbbbbbb' }, ctx).video, 'jen jedno video');
+  assert.ok(validateRow({ ...base, quantityUnit: 'KG' }, ctx).quantityUnit, 'neznámá jednotka');
+  console.log('✓ jednotka množství a video');
+}
+
+// 11) Začátek v minulosti nebo neplatný hlásí chybu (dřív padalo na „t is not a function“)
+assert.ok(validateRow({ ...row, duration: '7', startingAt: '2023-07-08T14:15' }, ctx).startingAt, 'datum v minulosti');
+assert.ok(validateRow({ ...row, duration: '7', startingAt: 'nesmysl' }, ctx).startingAt, 'neplatné datum');
+console.log('✓ začátek nabídky');

@@ -30,6 +30,21 @@ export const CSV_COLUMNS = [
   'images', 'startingAt', 'duration', 'reexposeType', 'attributes',
   'bestOffer', 'priorityListing', 'boldTitle', 'highlight',
 ];
+// Nepovinné sloupce hromadného importu (POST /offers-import-v2). Do CSV se přidají na konec,
+// jen když je aspoň jedna nabídka v souboru používá – jinak CSV zůstane stejné jako ze Sheets šablony.
+//   quantityUnit: jednotka množství, hodnoty podle vzorového CSV Aukra (PIECES, SETS, PAIRS)
+//   videos: JSON pole [{"url": "..."}], max. 1 video, jen YouTube; Aukro ho musí prodejci povolit na účtu
+export const OPTIONAL_CSV_COLUMNS = ['quantityUnit', 'videos'];
+export const QUANTITY_UNITS = ['PIECES', 'SETS', 'PAIRS'];
+export const quantityUnits = () => ({ PIECES: t('unitPieces'), SETS: t('unitSets'), PAIRS: t('unitPairs') });
+const optionalColumnUsed = {
+  quantityUnit: (r) => r.quantityUnit && r.quantityUnit !== 'PIECES',
+  videos: (r) => r.videos && r.videos !== '[]',
+};
+
+// Odkaz na video z YouTube (watch, youtu.be, shorts, embed, live).
+const YOUTUBE_RE = /^https?:\/\/(?:(?:www\.|m\.)?youtube\.com\/(?:watch\?(?:\S*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)[\w-]{6,}\S*$/i;
+export const isYoutubeUrl = (s) => YOUTUBE_RE.test(String(s ?? '').trim());
 
 // Parametry, které šablona nabízí u všech kategorií (ID a volby převzaté ze Sheets šablony).
 // Pokud je kategorie vrací i z API, použije se verze z API.
@@ -90,10 +105,12 @@ export function newRow(settings = defaultSettings()) {
     buyNowPrice: '',
     retailPrice: '',
     quantity: '1',
+    quantityUnit: 'PIECES',
     duration: String(settings.defaultDuration || 7),
     startingAt: '',
     reexposeType: String(settings.defaultReexposeType ?? 0),
     images: [],
+    video: '',
     description: '',
     attrs: {},
     exportRow: true,
@@ -283,9 +300,9 @@ export function validateRow(row, ctx) {
   else if (d === 30 && row.type !== 'BUY_NOW') e.duration = t('vDuration30');
 
   if (row.startingAt) {
-    const t = Date.parse(row.startingAt);
-    if (!Number.isFinite(t)) e.startingAt = t('vDateInvalid');
-    else if (t < Date.now()) e.startingAt = t('vDatePast');
+    const ts = Date.parse(row.startingAt);
+    if (!Number.isFinite(ts)) e.startingAt = t('vDateInvalid');
+    else if (ts < Date.now()) e.startingAt = t('vDatePast');
   }
 
   const imgs = (row.images || []).filter((x) => String(x).trim());
@@ -293,6 +310,12 @@ export function validateRow(row, ctx) {
   if (!imgs.length) e.images = t('vImagesMissing');
   else if (imgs.length > maxImg) e.images = t('vImagesTooMany', { max: maxImg });
   else if (imgs.some((u) => !isUrl(u))) e.images = t('vImagesUrl');
+
+  if (row.quantityUnit && !QUANTITY_UNITS.includes(row.quantityUnit)) e.quantityUnit = t('vQuantityUnit');
+
+  const video = String(row.video || '').trim();
+  if (video && /\s/.test(video)) e.video = t('vVideoOne');
+  else if (video && !isYoutubeUrl(video)) e.video = t('vVideoYoutube');
 
 
   const html = buildDescriptionHtml(row.description);
@@ -374,6 +397,7 @@ export function rowToRecord(row, entityId, ctx) {
     retailPriceAmount: hasRetail ? formatAmount(retail, settings.domain) : '',
     retailPriceCurrency: hasRetail ? dom.currency : '',
     quantity: String(parseNumber(row.quantity)),
+    quantityUnit: QUANTITY_UNITS.includes(row.quantityUnit) ? row.quantityUnit : 'PIECES',
     location: JSON.stringify({ countryCode: settings.countryCode, postCode: String(settings.postCode).trim(), city: String(settings.city).trim() }),
     shippingTemplateId: String(settings.shippingTemplateId).trim(),
     images: (row.images || []).map((u) => String(u).trim()).filter(Boolean).join(' '),
@@ -381,6 +405,7 @@ export function rowToRecord(row, entityId, ctx) {
     duration: String(row.duration),
     reexposeType: String(row.reexposeType ?? 0),
     attributes: JSON.stringify(attrs),
+    videos: JSON.stringify(String(row.video || '').trim() ? [{ url: String(row.video).trim() }] : []),
     bestOffer: String(!!row.bestOffer),
     priorityListing: String(!!row.priorityListing),
     boldTitle: String(!!row.boldTitle),
@@ -393,9 +418,15 @@ export function csvEscape(v) {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
+// Sloupce CSV pro dané záznamy: základní + nepovinné, které aspoň jeden záznam používá.
+export function csvColumnsFor(records) {
+  return [...CSV_COLUMNS, ...OPTIONAL_CSV_COLUMNS.filter((c) => records.some(optionalColumnUsed[c]))];
+}
+
 export function toCsv(records) {
-  const lines = [CSV_COLUMNS.join(',')];
-  for (const r of records) lines.push(CSV_COLUMNS.map((c) => csvEscape(r[c])).join(','));
+  const cols = csvColumnsFor(records);
+  const lines = [cols.join(',')];
+  for (const r of records) lines.push(cols.map((c) => csvEscape(r[c])).join(','));
   return lines.join('\n') + '\n';
 }
 
@@ -460,6 +491,8 @@ export function recordToRow(rec, parseDescription = (h) => h || '') {
     }
   }
   const r = parseNumber(rec.retailPriceAmount);
+  const unit = String(rec.quantityUnit || '').trim().toUpperCase();
+  const video = safeJson(rec.videos, []).map((v) => v?.url).find(Boolean) || '';
   const bool = (v) => String(v).toLowerCase() === 'true';
   return {
     id: uid(),
@@ -471,10 +504,12 @@ export function recordToRow(rec, parseDescription = (h) => h || '') {
     buyNowPrice: b > 0 ? String(b) : '',
     retailPrice: r > 0 ? String(r) : '',
     quantity: rec.quantity || '1',
+    quantityUnit: QUANTITY_UNITS.includes(unit) ? unit : 'PIECES',
     duration: rec.duration || '7',
     startingAt,
     reexposeType: rec.reexposeType || '0',
     images: String(rec.images || '').split(/\s+/).filter(Boolean),
+    video: String(video),
     description: parseDescription(rec.description || ''),
     attrs,
     exportRow: true,

@@ -1,7 +1,7 @@
 // Aukro Lister – tabulka nabídek postavená na knihovně Tabulator (site/vendor, licence MIT).
 // Logika validace a exportu je v core.js, tady je jen práce s tabulkou.
 import {
-  DOMAINS, COUNTRIES, DURATIONS, offerTypes, durations, reexposeTypes, globalAttributes, MAIN_TABLE_ATTR_IDS, PRODUCT_CODE_ATTR_ID, mergeAttributes,
+  DOMAINS, COUNTRIES, DURATIONS, offerTypes, durations, reexposeTypes, quantityUnits, QUANTITY_UNITS, globalAttributes, MAIN_TABLE_ATTR_IDS, PRODUCT_CODE_ATTR_ID, mergeAttributes,
   defaultSettings, newRow, validateRow, validateSettings, blocksToText, descriptionToHtml,
   rowToRecord, toCsv, chunkRecords, parseCsv, recordToRow, settingsFromRecord,
 } from './core.js';
@@ -215,7 +215,7 @@ function offerView(row) {
     id: row.id, exportRow: row.exportRow !== false, name: row.name, categoryId: row.categoryId ? String(row.categoryId) : '',
     extId: row.extId, description: row.description, type: row.type, auctionPrice: row.auctionPrice,
     buyNowPrice: row.buyNowPrice, retailPrice: row.retailPrice, quantity: row.quantity,
-    images: (row.images || []).join(' '), startingAt: formatDateTime(row.startingAt), duration: String(row.duration),
+    quantityUnit: row.quantityUnit || 'PIECES', images: (row.images || []).join(' '), video: row.video || '', startingAt: formatDateTime(row.startingAt), duration: String(row.duration),
     reexposeType: String(row.reexposeType), bestOffer: !!row.bestOffer, priorityListing: !!row.priorityListing,
     boldTitle: !!row.boldTitle, highlight: !!row.highlight,
   };
@@ -267,6 +267,13 @@ function applyField(row, field, value) {
     case 'images': row.images = String(value ?? '').split(/[\s,;]+/).filter(Boolean); return false;
     case 'startingAt': row.startingAt = parseDateTime(value); return false;
     case 'type': row.type = matchAnyLang(value, { AUCTION: 'typeAuction', BUY_NOW: 'typeBuyNow', COMBINED: 'typeCombined' }, offerTypes()); return false;
+    case 'quantityUnit': {
+      const up = String(value ?? '').trim().toUpperCase();
+      row.quantityUnit = QUANTITY_UNITS.includes(up) ? up
+        : matchAnyLang(value, { PIECES: 'unitPieces', SETS: 'unitSets', PAIRS: 'unitPairs' }, quantityUnits()) || 'PIECES';
+      return false;
+    }
+    case 'video': row.video = String(value ?? '').trim(); return false;
     case 'duration': row.duration = String(parseInt(value, 10) || value || ''); return false;
     case 'reexposeType': row.reexposeType = /^\s*[012]\b/.test(String(value)) ? String(value).trim()[0] : matchAnyLang(value, { 0: 'reexpose0', 1: 'reexpose1', 2: 'reexpose2' }, reexposeTypes()); return false;
     case 'exportRow': case 'bestOffer': case 'priorityListing': case 'boldTitle': case 'highlight':
@@ -413,7 +420,9 @@ function offerColumns() {
     textCol('buyNowPrice', t('colBuyNowPrice'), 110, { hozAlign: 'right' }),
     textCol('retailPrice', t('colRetailPrice'), 100, { hozAlign: 'right' }),
     textCol('quantity', t('colQuantity'), 80, { hozAlign: 'right' }),
+    enumCol('quantityUnit', t('colQuantityUnit'), quantityUnits(), 100),
     textCol('images', t('colImages'), 220, { headerTooltip: t('colImagesTip') }),
+    textCol('video', t('colVideo'), 200, { headerTooltip: t('colVideoTip') }),
     textCol('startingAt', t('colStart'), 140, { headerTooltip: t('colStartTip') }),
     enumCol('duration', t('colDuration'), durations(), 90),
     enumCol('reexposeType', t('colReexpose'), reexposeTypes(), 190),

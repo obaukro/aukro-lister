@@ -88,6 +88,11 @@ Polština a angličtina jsou jen jazyky rozhraní: Aukro pro ně nemá číseln�
 
 Export používá stejné sloupce a pořadí (24 sloupců včetně běžné ceny a propagací) jako osvědčená Google Sheets šablona: list „export“, vzor je v `test/fixtures/sablona-sheets-export.csv`. Test `test/core.test.mjs` hlídá, že nástroj vygeneruje pro stejnou nabídku stejný řádek.
 
+Na konec se navíc přidají dva nepovinné sloupce importu, ale jen když je některá nabídka v souboru používá:
+
+- `quantityUnit`: jednotka množství (`PIECES`, `SETS`, `PAIRS`), podle vzorového CSV Aukra. Nabídky bez vyplněné jednotky dostanou `PIECES`.
+- `videos`: jedno video z YouTube jako `[{"url":"…"}]`, nabídky bez videa dostanou `[]`. Aukro musí mít video povolené na účtu prodejce, jinak import takové nabídky nemusí projít.
+
 Globální parametry, které šablona nabízí u všech kategorií (EAN, P/N, Stav, Doba záruky, Doba dodání), jsou v `GLOBAL_ATTRIBUTES` v souboru `site/core.js`. Pokud je některou z nich vrací API přímo u kategorie, použije se verze z API.
 
 Import zvládne obě varianty CSV: ze Sheets šablony i z ukázky Aukro API (`test/fixtures/offers-import_example_v2.csv`).
